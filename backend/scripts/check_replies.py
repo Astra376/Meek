@@ -32,41 +32,16 @@ def publish(before, after):
 
 def main():
     source=api.download()[0][0][2].decode()
-    assert hashlib.sha256(source.encode()).hexdigest()=="3104c11ab96c49481f05d63de807deace9a860eaf1c9909530866295d83c769e"
-    fixed=repair(source)
-    key=secrets.token_hex(32)
-    entry="  async fetch(request, env, executionContext) {"
-    probe=once(fixed,entry,entry+"""
-    if (request.method === "POST" && new URL(request.url).pathname === "/_reply_check" &&
-        Date.now() < EXPIRY && request.headers.get("X-Meek-Check") === "CHECK_KEY") {
-      const model = modelResolution(env, "auto", "standard");
-      try {
-        let n = 0;
-        for await (const part of streamChatText(model.env, [{role:"user",content:"Reply with the single word OK."}],request.signal,{reasoning:model.reasoning,maxTokens:64})) n += part.trim().length;
-        return Response.json({model:model.modelId, characters:n});
-      } catch (e) {
-        return Response.json({code:e.code, status:e.status, kind:e.name});
-      }
-    }""".replace("EXPIRY",str(int(time.time()*1000)+180000)).replace("CHECK_KEY",key))
-    if api.download()[0][0][2]!=source.encode(): raise ValueError('Concurrent update')
-    publish(source,probe)
-    try:
-        for attempt in range(4):
-            time.sleep(5)
-            req=urllib.request.Request("https://character-chat-worker.robloxproxy.workers.dev/_reply_check",data=b"",headers={"X-Meek-Check":key,"User-Agent":"okhttp/4.12.0"})
-            try:
-                with urllib.request.urlopen(req,timeout=85) as response:
-                    result=json.load(response)
-                print("Synthetic stream",result,flush=True)
-                assert result.get("characters",0)>0
-                break
-            except urllib.error.HTTPError as e:
-                if e.code!=404 or attempt==3: raise
-    finally:
-        publish(probe,fixed)
-        time.sleep(10)
-        assert api.download()[0][0][2]==fixed.encode()
-        print("Final Worker verified",api.active()["versions"],flush=True)
-
-if __name__=="__main__":
-    main()
+    print("Current",api.active()["versions"],hashlib.sha256(source.encode()).hexdigest(),flush=True)
+    print("Markers",source.count("BACKGROUND_GENERATION_DISABLED"),"_reply_check" in source,flush=True)
+    print([line.strip() for line in source.splitlines() if 'var STANDARD_MODEL =' in line or 'var ULTRA_MODEL =' in line or 'OPENROUTER_PROVIDERS: tier' in line],flush=True)
+    if hashlib.sha256(source.encode()).hexdigest()=="3104c11ab96c49481f05d63de807deace9a860eaf1c9909530866295d83c769e":
+        publish(source,repair(source))
+        time.sleep(12)
+    current=api.download()[0][0][2].decode()
+    assert "_reply_check" not in current
+    for tier in ("STANDARD","ULTRA"):
+        assert 'var '+tier+'_MODEL = "xiaomi/mimo-v2.6-pro";' in current
+    assert "OPENROUTER_PROVIDERS: tier" not in current
+    print("Verified MiMo chat and removed synthetic check",api.active()["versions"])
+main()

@@ -3,8 +3,8 @@ import { ensureChatModelSchema } from "../../db/ensureChatModelSchema";
 import { assert } from "../../lib/errors";
 import { hasUltra } from "../billing";
 
-export const STANDARD_MODEL = "deepseek/deepseek-v4-flash-0731";
-export const ULTRA_MODEL = "deepseek/deepseek-v4-pro-0813";
+export const STANDARD_MODEL = "xiaomi/mimo-v2.6-pro";
+export const ULTRA_MODEL = "xiaomi/mimo-v2.6-pro";
 export type ChatModelMode = "auto" | "standard" | "ultra";
 export type ChatFont = "default" | "sans" | "serif" | "mono" | "rounded";
 export type ChatReasoning = { enabled: false; exclude: true }
@@ -62,16 +62,14 @@ function modelResolution(env: Env, mode: ChatModelMode, tier: "standard" | "ultr
       ...env,
       OPENROUTER_MODEL: modelId,
       OPENROUTER_FALLBACK_MODELS: "",
-      // A Flash-only provider restriction must not be inherited by Pro.
-      OPENROUTER_PROVIDERS: tier === "ultra" ? env.OPENROUTER_ULTRA_PROVIDERS ?? "" : env.OPENROUTER_PROVIDERS ?? ""
+
+      OPENROUTER_PROVIDERS: ""
     },
     mode,
     modelId,
     displayName: tier === "ultra" ? "Meek Ultra" : "Meek Standard",
-    // Both dated DeepSeek checkpoints support low effort. Use the OpenRouter
-    // reasoning envelope; never forward private reasoning text to the client.
-    reasoning: reasoningEnabled ? { enabled: true, effort: "low", exclude: true } : { enabled: false, exclude: true },
-    reasoningEnabled,
+    reasoning: { enabled: false, exclude: true },
+    reasoningEnabled: false,
     // Includes hidden reasoning; this is deliberately bounded for chat latency.
     maxTokens: reasoningEnabled ? 2048 : 1200
   };

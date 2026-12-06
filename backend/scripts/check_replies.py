@@ -39,7 +39,17 @@ def main():
         publish(source,repair(source))
         time.sleep(12)
     current=api.download()[0][0][2].decode()
+    if "BACKGROUND_GENERATION_DISABLED" not in current and hashlib.sha256(current.encode()).hexdigest()=="fd7e50c68a117fbd199053761ed3df1a09a575eee6a34c97584758bc6866f974":
+        updated=current
+        for name in ("generateChatBackground","conversationBackground","generateAppearance"):
+            guard='throw new AppError(410, "BACKGROUND_GENERATION_DISABLED", "Background generation is disabled.");\n'
+            updated=api.insert_at_entry(updated,name,"  "+('if (input.kind === "background") ' if name=="generateAppearance" else '')+guard)
+        publish(current,updated)
+        time.sleep(14)
+        current=api.download()[0][0][2].decode()
     assert "_reply_check" not in current
+    print("Background guards",current.count("BACKGROUND_GENERATION_DISABLED"))
+    print("Memory and character routes",[(name, model in re.search(r"^async function "+name+r"\(.*?^}",current,re.M|re.S)[0]) for name,model in [("consolidateCharacterMemory",api.MODEL),("autoCreateCharacter","xiaomi/mimo-v2.6-pro"),("generateCharacterGreeting","xiaomi/mimo-v2.6-pro")]])
     for tier in ("STANDARD","ULTRA"):
         assert 'var '+tier+'_MODEL = "xiaomi/mimo-v2.6-pro";' in current
     assert "OPENROUTER_PROVIDERS: tier" not in current

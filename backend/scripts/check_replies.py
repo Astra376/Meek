@@ -22,7 +22,9 @@ def publish(before, after):
     name,mime,_=modules[0]
     body,typ=api.encode_multipart([(name,mime,after.encode())],name)
     headers={**api.HEADERS,"Content-Type":typ}
-    if etag: headers["If-Match"]=etag
+    if etag and not etag.startswith("W/"):
+        headers["If-Match"]=etag if etag.startswith('"') else '"'+etag+'"'
+    print("Conditional write", bool(etag), bool(etag and etag.startswith("W/")),flush=True)
     req=urllib.request.Request(api.ROOT+"/content",data=body,headers=headers,method="PUT")
     with urllib.request.urlopen(req,timeout=60) as response:
         assert json.load(response)["success"]
@@ -46,6 +48,7 @@ def main():
         return Response.json({code:e.code, status:e.status, kind:e.name});
       }
     }""".replace("EXPIRY",str(int(time.time()*1000)+180000)).replace("CHECK_KEY",key))
+    if api.download()[0][0][2]!=source.encode(): raise ValueError('Concurrent update')
     publish(source,probe)
     try:
         for attempt in range(4):

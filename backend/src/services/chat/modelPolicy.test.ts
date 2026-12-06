@@ -38,7 +38,8 @@ describe('chat model routing and server entitlements', () => {
       expect(first.modelId).toBe(ULTRA_MODEL);
       expect(first.env.OPENROUTER_PROVIDERS).toBe('');
       expect(second.modelId).toBe(STANDARD_MODEL);
-      expect(second.reasoningEnabled).toBe(true);
+      expect(second.reasoningEnabled).toBe(false);
+      expect(second.env.OPENROUTER_MODEL).toBe('xiaomi/mimo-v2.6-pro');
       expect(db.prepare("SELECT COUNT(*) AS count FROM chat_reasoning_reservations WHERE model_tier='ultra'").get()?.count).toBe(1);
     } finally {db.close()}
   });

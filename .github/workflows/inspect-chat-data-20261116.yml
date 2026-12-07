@@ -25,12 +25,12 @@ jobs:
           print('Live Worker JS length:',len(code))
           import hashlib, json, urllib.error
           print('digest',hashlib.sha256(code.encode()).hexdigest())
-          for name in ['buildAssistantContext','resolveChatModel','modelResolution','streamChatText','sendMessageAndStream','requireAuth','claimConversationRun','selectRecentMessages','loadTranscript','insertMessage']:
-            m=re.search(r'^.*?function\*? '+name+r'\(.*?^}',code,re.M|re.S) if False else re.search(r'^[^\n]*function\*? '+name+r'\(.*?^}',code,re.M|re.S)
-            if m:print('CODE',m[0][:4400])
-          for l in code.splitlines():
-            if re.match(r'var (MAX_MODEL_INPUT|MIN_RECENT|RUN_LOCK|MAX_RECENT)',l):print(l)
-          for path in ['/v1/home/feed','/v1/conversations/01HZZZZZZZZZZZZZZZZZZZZZZZ/messages/stream']:
-            try:urllib.request.urlopen(urllib.request.Request('https://character-chat-worker.robloxproxy.workers.dev'+path,data=None if 'feed' in path else b'{}',headers={'User-Agent':'okhttp/4.12.0','Content-Type':'application/json'}),timeout=10)
-            except urllib.error.HTTPError as e:print('HTTP',path,e.code,e.read(150))
+          root='https://api.cloudflare.com/client/v4/accounts/6418d8b7a0996630c6eb574d93c85b54/d1/database/ad611737-fc84-4002-bcfe-0f0ce257f2ae/query'
+          def query(sql):
+            req=urllib.request.Request(root,method='POST',headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],'Content-Type':'application/json'},data=json.dumps({'sql':sql}).encode())
+            with urllib.request.urlopen(req,timeout=30) as r:p=json.load(r)
+            assert p.get('success'),p.get('errors')
+            return p['result'][0]
+          for sql in ["SELECT name FROM sqlite_master WHERE type='table'","SELECT role,count(*) n,max(datetime(created_at/1000,'unixepoch')) latest FROM (select role,created_at from messages order by created_at desc limit 40) group by role","SELECT count(*) active,sum(active_run_expires_at<unixepoch()*1000) expired FROM conversations WHERE active_run_id IS NOT NULL"]:
+            print('STATS',query(sql)['results'])
           PY

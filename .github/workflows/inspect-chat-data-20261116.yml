@@ -25,9 +25,12 @@ jobs:
           print('Live Worker JS length:',len(code))
           import hashlib, json, urllib.error
           print('digest',hashlib.sha256(code.encode()).hexdigest())
-          for line in code.splitlines():
-            if re.search(r'^((async )?function\*? .*?(Prompt|Context|ChatText|MessageAndStream|Model|OpenRouter|Run|History|Completion)|var .*MODEL =| +.*(max_tokens:|messages: .*essages|reasoning:))',line,re.I) and not re.search('secret|password|bearer|api.key',line,re.I):print('SRC',line[:190])
+          for name in ['buildAssistantContext','resolveChatModel','modelResolution','streamChatText','sendMessageAndStream','requireAuth','claimConversationRun','selectRecentMessages','loadTranscript','insertMessage']:
+            m=re.search(r'^.*?function\*? '+name+r'\(.*?^}',code,re.M|re.S) if False else re.search(r'^[^\n]*function\*? '+name+r'\(.*?^}',code,re.M|re.S)
+            if m:print('CODE',m[0][:4400])
+          for l in code.splitlines():
+            if re.match(r'var (MAX_MODEL_INPUT|MIN_RECENT|RUN_LOCK|MAX_RECENT)',l):print(l)
           for path in ['/v1/home/feed','/v1/conversations/01HZZZZZZZZZZZZZZZZZZZZZZZ/messages/stream']:
-            try:urllib.request.urlopen('https://character-chat-worker.robloxproxy.workers.dev'+path,data=None if 'feed' in path else b'{}',timeout=10)
+            try:urllib.request.urlopen(urllib.request.Request('https://character-chat-worker.robloxproxy.workers.dev'+path,data=None if 'feed' in path else b'{}',headers={'User-Agent':'okhttp/4.12.0','Content-Type':'application/json'}),timeout=10)
             except urllib.error.HTTPError as e:print('HTTP',path,e.code,e.read(150))
           PY

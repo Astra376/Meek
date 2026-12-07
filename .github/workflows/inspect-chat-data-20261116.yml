@@ -29,19 +29,8 @@ jobs:
           assert len(parts)==1,'Unexpected Worker bundle shape'
           module_name=parts[0].get_filename() or 'index.js'
           code=parts[0].get_payload(decode=True).decode('utf8')
-          print("LIVE",hashlib.sha256(code.encode()).hexdigest())
           import re
-          for name in ['composeCharacterSystemPrompt','streamAssistantReply','buildAssistantContext']:
+          for name in ['completeChatText','regenerateLatestAssistantAndStream','continueAssistantAndStream']:
             m=re.search(r'^[^\n]*function '+name+r'\(.*?^}',code,re.M|re.S)
-            if m: print('FN',m[0])
-          i=code.index('Respond in character to what')
-          print('PROMPT',code[i-800:i+1150])
-          root='https://api.cloudflare.com/client/v4/accounts/6418d8b7a0996630c6eb574d93c85b54/d1/database/ad611737-fc84-4002-bcfe-0f0ce257f2ae/query'
-          def query(sql):
-            req=urllib.request.Request(root,method='POST',headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],'Content-Type':'application/json'},data=json.dumps({'sql':sql}).encode())
-            with urllib.request.urlopen(req,timeout=30) as r:p=json.load(r)
-            assert p.get('success'),p.get('errors')
-            return p['result'][0]
-          for table in ['messages','group_messages','assistant_regenerations']:
-            print(table,query("SELECT count(*) n,round(avg(length(content))) avg,max(length(content)) peak FROM "+table+" WHERE created_at>=unixepoch('2026-12-07 12:42:20')*1000"+(" AND role='assistant'" if table=='messages' else ""))['results'])
+            if m: print('FN',m[0][:2000])
           PY

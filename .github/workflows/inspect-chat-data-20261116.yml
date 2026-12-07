@@ -25,12 +25,16 @@ jobs:
           print('Live Worker JS length:',len(code))
           import hashlib, json, urllib.error
           print('digest',hashlib.sha256(code.encode()).hexdigest())
+          for name in ['automaticModel','buildCharacterMemoryPrompt','listContextMessages','sendMessageAndStream','streamAssistantReply','ownedPreferences','publicError','handleError','chatProviderSelection']:
+            m=re.search(r'^[^\n]*function\*? '+name+r'\(.*?^}',code,re.M|re.S)
+            if m:print('CODE',m[0][-2700:])
+          for l in code.splitlines():
+            if re.match(r'var (FIRST_TOKEN|STREAM_TOTAL|MAX_ATTEMPTS)',l):print(l)
           root='https://api.cloudflare.com/client/v4/accounts/6418d8b7a0996630c6eb574d93c85b54/d1/database/ad611737-fc84-4002-bcfe-0f0ce257f2ae/query'
           def query(sql):
             req=urllib.request.Request(root,method='POST',headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],'Content-Type':'application/json'},data=json.dumps({'sql':sql}).encode())
             with urllib.request.urlopen(req,timeout=30) as r:p=json.load(r)
             assert p.get('success'),p.get('errors')
             return p['result'][0]
-          for sql in ["SELECT name FROM sqlite_master WHERE type='table'","SELECT role,count(*) n,max(datetime(created_at/1000,'unixepoch')) latest FROM (select role,created_at from messages order by created_at desc limit 40) group by role","SELECT count(*) active,sum(active_run_expires_at<unixepoch()*1000) expired FROM conversations WHERE active_run_id IS NOT NULL"]:
-            print('STATS',query(sql)['results'])
+          print('DIST',query("WITH t AS (SELECT conversation_id,sum(length(content)) chars,max(position) pos FROM messages GROUP BY conversation_id) SELECT m.role,count(*) n,max(chars) longest, sum(chars>32000) over32k FROM t JOIN messages m ON t.conversation_id=m.conversation_id AND t.pos=m.position WHERE m.created_at>unixepoch()*1000-86400000 GROUP BY m.role")['results'])
           PY

@@ -1,7 +1,5 @@
 name: Restore full Meek context and shorten chat replies
 on:
-  push:
-    paths: ['.github/workflows/inspect-chat-data-20261116.yml']
   workflow_dispatch:
 permissions:
   contents: read

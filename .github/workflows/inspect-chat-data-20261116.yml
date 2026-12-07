@@ -1,7 +1,5 @@
 name: Check and shorten verbose Meek drafts without clipping
 on:
-  push:
-    paths: ['.github/workflows/inspect-chat-data-20261116.yml']
   workflow_dispatch:
 permissions:
   contents: read

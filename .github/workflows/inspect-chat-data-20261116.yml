@@ -1,4 +1,4 @@
-name: Inspect deployed Meek chat source
+name: Repair Meek reply retries and bound prompt history
 on:
   push:
     paths: ['.github/workflows/inspect-chat-data-20261116.yml']
@@ -6,35 +6,64 @@ on:
 permissions:
   contents: read
 jobs:
-  inspect:
+  recover:
     runs-on: ubuntu-latest
     steps:
-      - name: Identify live Worker authentication and chat execution paths
+      - name: Test and deploy verified reply patch
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           python3 - <<'PY'
-          import os,re,urllib.request
+          import json,os,secrets,subprocess,tempfile,urllib.request,urllib.error
           from email.parser import BytesParser
           from email.policy import default
           root='https://api.cloudflare.com/client/v4/accounts/6418d8b7a0996630c6eb574d93c85b54/workers/scripts/character-chat-worker'
-          req=urllib.request.Request(root+'/content/v2',headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN']})
-          with urllib.request.urlopen(req,timeout=25) as r:raw=r.read();ct=r.headers['Content-Type']
-          parsed=BytesParser(policy=default).parsebytes(('Content-Type: '+ct+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+raw)
-          code='\n'.join(p.get_payload(decode=True).decode('utf8') for p in parsed.iter_parts() if 'javascript' in p.get_content_type())
-          print('Live Worker JS length:',len(code))
-          import hashlib, json, urllib.error
-          print('digest',hashlib.sha256(code.encode()).hexdigest())
-          for name in ['automaticModel','buildCharacterMemoryPrompt','listContextMessages','sendMessageAndStream','streamAssistantReply','ownedPreferences','publicError','handleError','chatProviderSelection']:
-            m=re.search(r'^[^\n]*function\*? '+name+r'\(.*?^}',code,re.M|re.S)
-            if m:print('CODE',m[0][-2700:])
-          for l in code.splitlines():
-            if re.match(r'var (FIRST_TOKEN|STREAM_TOTAL|MAX_ATTEMPTS)',l):print(l)
-          root='https://api.cloudflare.com/client/v4/accounts/6418d8b7a0996630c6eb574d93c85b54/d1/database/ad611737-fc84-4002-bcfe-0f0ce257f2ae/query'
-          def query(sql):
-            req=urllib.request.Request(root,method='POST',headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],'Content-Type':'application/json'},data=json.dumps({'sql':sql}).encode())
-            with urllib.request.urlopen(req,timeout=30) as r:p=json.load(r)
-            assert p.get('success'),p.get('errors')
-            return p['result'][0]
-          print('DIST',query("WITH t AS (SELECT conversation_id,sum(length(content)) chars,max(position) pos FROM messages GROUP BY conversation_id) SELECT m.role,count(*) n,max(chars) longest, sum(chars>32000) over32k FROM t JOIN messages m ON t.conversation_id=m.conversation_id AND t.pos=m.position WHERE m.created_at>unixepoch()*1000-86400000 GROUP BY m.role")['results'])
+          auth={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN']}
+          def get(path):
+            with urllib.request.urlopen(urllib.request.Request(root+path,headers=auth),timeout=30) as response:
+              return response.read(),response.headers
+          import hashlib
+          original,ct=get('/content/v2')
+          parsed=BytesParser(policy=default).parsebytes(('Content-Type: '+ct['Content-Type']+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+original)
+          parts=[p for p in parsed.iter_parts() if 'javascript' in p.get_content_type()]
+          assert len(parts)==1,'Unexpected Worker bundle shape'
+          module_name=parts[0].get_filename() or 'index.js'
+          code=parts[0].get_payload(decode=True).decode('utf8')
+          assert hashlib.sha256(code.encode()).hexdigest()=='fd7e50c68a117fbd199053761ed3df1a09a575eee6a34c97584758bc6866f974'
+          assert len(list(parsed.iter_parts()))==1
+          modified=code
+          for old,new in [["var MAX_MODEL_INPUT_CHARACTERS = 2e5;","var MAX_MODEL_INPUT_CHARACTERS = 32e3;"],["  const model = await resolveChatModel(\n    context,\n    conversationId,\n    latestUserContent,\n    conversation.version,\n    /thoughtful|reflective|analytical|philosoph|deliberate/i.test(character.system_prompt),\n    options.appendedUserContent !== void 0\n  );","  // Both tiers use MiMo without reasoning. Avoid charging a reasoning reservation.\n  const demanding = classifyChatComplexity(latestUserContent, /thoughtful|reflective|analytical|philosoph|deliberate/i.test(character.system_prompt)) !== \"simple\";\n  const preference = await ownedPreferences(context, conversationId);\n  const ultra = preference?.mode === \"ultra\" && await hasUltra(context.env, context.user.userId);\n  const model = modelResolution(context.env, preference?.mode ?? \"auto\", ultra ? \"ultra\" : \"standard\", demanding && ultra);"],["    if (duplicate) {\n      throw new AppError(409, \"DUPLICATE_MESSAGE_ID\", \"This message has already been sent.\");\n    }\n    const { character, transcript, messages, model } = await buildAssistantContext(context, conversation, {\n      appendedUserContent: content\n    });","    if (duplicate && (duplicate.conversation_id !== conversationId || duplicate.role !== \"user\" || duplicate.content !== content || duplicate.edited)) {\n      throw new AppError(409, \"DUPLICATE_MESSAGE_ID\", \"This message has already been sent.\");\n    }\n    const { character, transcript, messages, model } = await buildAssistantContext(context, conversation, duplicate ? {} : {\n      appendedUserContent: content\n    });\n    if (duplicate && transcript.at(-1)?.id !== userMessageId) {\n      throw new AppError(409, \"DUPLICATE_MESSAGE_ID\", \"This message has already been answered or superseded.\");\n    }"],["    const userNow = Date.now();\n    const userPosition = (transcript.at(-1)?.position ?? -1) + 1;","    const userNow = duplicate?.created_at ?? Date.now();\n    const userPosition = duplicate?.position ?? ((transcript.at(-1)?.position ?? -1) + 1);"],["    await insertMessage(context.env, {\n      id: userMessage.id,","    if (!duplicate) await insertMessage(context.env, {\n      id: userMessage.id,"],["          emittedAnyContent = true;\n          yield chunk;\n        }\n        return;","          if (!chunk) continue;\n          emittedAnyContent = true;\n          yield chunk;\n        }\n        if (!emittedAnyContent) throw new Error(\"Empty completion stream\");\n        return;"],["            incrementCharacterActivity(context.env, character.id, assistantNow)\n          ]);","            incrementCharacterActivity(context.env, character.id, assistantNow).catch(() => console.warn('Character activity update failed'))\n          ]);"]]:
+            assert modified.count(old)==1,(old[:75],modified.count(old))
+            modified=modified.replace(old,new,1)
+          assert get('/content/v2')[0].find(code.encode())>=0
+          with tempfile.TemporaryDirectory() as directory:
+            js=os.path.join(directory,'worker.mjs')
+            with open(js,'w') as f:f.write(modified)
+            subprocess.run(['node','--check',js],check=True)
+          boundary='----meek-reply-'+secrets.token_hex(12)
+          def part(name,data,mime):
+            disposition='form-data; name="'+name+'"'+('; filename="'+name+'"' if name!='metadata' else '')
+            return ('--'+boundary+'\r\nContent-Disposition: '+disposition+'\r\nContent-Type: '+mime+'\r\n\r\n').encode()+data+b'\r\n'
+          body=part('metadata',json.dumps({'main_module':module_name}).encode(),'application/json')+part(module_name,modified.encode(),'application/javascript+module')+('--'+boundary+'--\r\n').encode()
+          req=urllib.request.Request(root+'/content',data=body,method='PUT',headers={**auth,'Content-Type':'multipart/form-data; boundary='+boundary})
+          with urllib.request.urlopen(req,timeout=60) as response:result=json.load(response)
+          assert result.get('success'),result.get('errors')
+          current,ct=get('/content/v2')
+          parsed=BytesParser(policy=default).parsebytes(('Content-Type: '+ct['Content-Type']+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+current)
+          saved='\n'.join(p.get_payload(decode=True).decode('utf8') for p in parsed.iter_parts() if 'javascript' in p.get_content_type())
+          assert saved==modified
+          print('Verified deployed digest',hashlib.sha256(saved.encode()).hexdigest())
+          PY
+      - name: Verify production Worker is serving requests
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error
+          base='https://character-chat-worker.robloxproxy.workers.dev'
+          for method,path,expected in [('OPTIONS','/v1/conversations/test/messages/stream',204),('GET','/v1/home/feed',401)]:
+              req=urllib.request.Request(base+path,method=method,headers={'User-Agent':'okhttp/4.12.0'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response: status=response.status
+              except urllib.error.HTTPError as e: status=e.code
+              print(method,path,'HTTP',status)
+              assert status==expected,(method,path,status)
           PY
